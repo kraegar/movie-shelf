@@ -11,6 +11,8 @@
     decade: "",
     sort: "title",
     activeMovieId: null,
+    activeCollectionId: null,
+    parentCollection: null,
     openedViaRandom: false,
   };
 
@@ -48,7 +50,9 @@
     modalPrevBtn: document.getElementById("modalPrevBtn"),
     modalNextBtn: document.getElementById("modalNextBtn"),
     modalPoster: document.getElementById("modalPoster"),
+    modalMosaic: document.getElementById("modalMosaic"),
     modalPosterFallback: document.getElementById("modalPosterFallback"),
+    modalBackColBtn: document.getElementById("modalBackColBtn"),
     modalPlexBadge: document.getElementById("modalPlexBadge"),
     modalFormats: document.getElementById("modalFormats"),
     modalTitle: document.getElementById("modalTitle"),
@@ -57,6 +61,9 @@
     modalSeriesWrap: document.getElementById("modalSeriesWrap"),
     modalSeriesSummary: document.getElementById("modalSeriesSummary"),
     modalSeasonsList: document.getElementById("modalSeasonsList"),
+    modalCollectionWrap: document.getElementById("modalCollectionWrap"),
+    modalCollectionSummary: document.getElementById("modalCollectionSummary"),
+    modalCollectionMovies: document.getElementById("modalCollectionMovies"),
     modalOverview: document.getElementById("modalOverview"),
     modalNotesWrap: document.getElementById("modalNotesWrap"),
     modalNotes: document.getElementById("modalNotes"),
@@ -91,7 +98,8 @@
     if (state.genre) p.set("genre", state.genre);
     if (state.decade) p.set("decade", state.decade);
     if (state.sort && state.sort !== "title") p.set("sort", state.sort);
-    if (state.activeMovieId) p.set("movie", state.activeMovieId);
+    if (state.activeCollectionId) p.set("collection", state.activeCollectionId);
+    else if (state.activeMovieId) p.set("movie", state.activeMovieId);
     const str = p.toString();
     const target = str ? `#${str}` : window.location.pathname + window.location.search;
     if ((str ? `#${str}` : "") !== window.location.hash) {
@@ -108,6 +116,7 @@
     state.genre = p.get("genre") || "";
     state.decade = p.get("decade") || "";
     state.sort = p.get("sort") || "title";
+    state.activeCollectionId = p.get("collection") || null;
     state.activeMovieId = p.get("movie") || null;
   }
 
@@ -165,7 +174,10 @@
         if (!(y >= d && y < d + 10)) return false;
       }
       if (q) {
-        const hay = `${m.title} ${m.year || ""} ${(m.genres || []).join(" ")} ${m.director || ""} ${m.notes || ""}`.toLowerCase();
+        const memberHay = (m.collection_movies || [])
+          .map((x) => `${x.title} ${x.year || ""} ${(x.genres || []).join(" ")} ${x.director || ""}`)
+          .join(" ");
+        const hay = `${m.title} ${m.year || ""} ${(m.genres || []).join(" ")} ${m.director || ""} ${m.notes || ""} ${memberHay}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -210,14 +222,38 @@
       fallback.textContent = m.title;
       fallback.hidden = true;
 
-      const img = document.createElement("img");
-      img.src = m.poster;
-      img.alt = m.title;
-      img.loading = "lazy";
-      img.addEventListener("error", () => {
-        img.hidden = true;
-        fallback.hidden = false;
-      });
+      if (m.is_collection && m.cover_images && m.cover_images.length > 1) {
+        const mosaic = document.createElement("div");
+        mosaic.className = "cover-mosaic";
+        const tiles = m.cover_images.slice(0, 4);
+        let failed = 0;
+        for (const src of tiles) {
+          const mImg = document.createElement("img");
+          mImg.src = src;
+          mImg.alt = m.title;
+          mImg.loading = "lazy";
+          mImg.addEventListener("error", () => {
+            mImg.hidden = true;
+            failed++;
+            if (failed >= tiles.length) {
+              mosaic.hidden = true;
+              fallback.hidden = false;
+            }
+          });
+          mosaic.appendChild(mImg);
+        }
+        frame.appendChild(mosaic);
+      } else {
+        const img = document.createElement("img");
+        img.src = m.poster;
+        img.alt = m.title;
+        img.loading = "lazy";
+        img.addEventListener("error", () => {
+          img.hidden = true;
+          fallback.hidden = false;
+        });
+        frame.appendChild(img);
+      }
 
       const avail = movieAvailability(m);
       const pBadge = document.createElement("span");
@@ -233,8 +269,15 @@
         fmtWrap.appendChild(chip);
       }
 
-      frame.append(img, fallback, pBadge, fmtWrap);
-      if ((m.media_type || "movie") === "tv" && m.tv_summary) {
+      frame.append(fallback, pBadge, fmtWrap);
+      if (m.is_collection && m.collection_summary) {
+        const cs = m.collection_summary;
+        const colBadge = document.createElement("span");
+        const isFull = cs.complete_on_both || cs.complete_on_disc || cs.complete_on_plex;
+        colBadge.className = `tv-badge${isFull ? " complete" : ""}`;
+        colBadge.textContent = cs.badge_label;
+        frame.appendChild(colBadge);
+      } else if ((m.media_type || "movie") === "tv" && m.tv_summary) {
         const tvBadge = document.createElement("span");
         const isFull = m.tv_summary.complete_on_both || m.tv_summary.complete_on_disc || m.tv_summary.complete_on_plex;
         tvBadge.className = `tv-badge${isFull ? " complete" : ""}`;
@@ -247,12 +290,19 @@
       titleEl.textContent = m.title;
 
       const metaParts = [];
-      if (m.year) metaParts.push(String(m.year));
-      if ((m.media_type || "movie") === "tv" && m.tv_summary) {
-        if (m.tv_summary.disc_seasons.length) metaParts.push(`Disc: ${m.tv_summary.disc_label}`);
-        if (m.tv_summary.plex_seasons.length) metaParts.push(`Plex: ${m.tv_summary.plex_label}`);
-      } else if (m.runtime) {
-        metaParts.push(`${m.runtime}m`);
+      if (m.is_collection && m.collection_summary) {
+        if (m.year_range) metaParts.push(m.year_range);
+        else if (m.year) metaParts.push(String(m.year));
+        metaParts.push(`Disc: ${m.collection_summary.disc_label}`);
+        metaParts.push(`Plex: ${m.collection_summary.plex_label}`);
+      } else {
+        if (m.year) metaParts.push(String(m.year));
+        if ((m.media_type || "movie") === "tv" && m.tv_summary) {
+          if (m.tv_summary.disc_seasons.length) metaParts.push(`Disc: ${m.tv_summary.disc_label}`);
+          if (m.tv_summary.plex_seasons.length) metaParts.push(`Plex: ${m.tv_summary.plex_label}`);
+        } else if (m.runtime) {
+          metaParts.push(`${m.runtime}m`);
+        }
       }
       const metaEl = document.createElement("div");
       metaEl.className = "card-meta";
@@ -261,7 +311,9 @@
       card.append(frame, titleEl, metaEl);
       const open = () => {
         state.openedViaRandom = false;
-        openModal(m.id);
+        state.parentCollection = null;
+        if (m.is_collection) openCollectionModal(m.collection_id);
+        else openModal(m.id);
       };
       card.addEventListener("click", open);
       card.addEventListener("keydown", (e) => {
@@ -275,21 +327,126 @@
     els.movieGrid.appendChild(frag);
   }
 
-  function openModal(movieId) {
-    const m = state.movies.find((x) => x.id === movieId);
-    if (!m) return;
-    state.activeMovieId = m.id;
+  function renderModalArt(item) {
+    els.modalPosterFallback.hidden = true;
+    els.modalPosterFallback.textContent = item.title;
+    if (item.is_collection && item.cover_images && item.cover_images.length > 1) {
+      els.modalPoster.hidden = true;
+      els.modalMosaic.hidden = false;
+      els.modalMosaic.innerHTML = "";
+      item.cover_images.slice(0, 4).forEach((src) => {
+        const mImg = document.createElement("img");
+        mImg.src = src;
+        mImg.alt = item.title;
+        els.modalMosaic.appendChild(mImg);
+      });
+    } else {
+      els.modalMosaic.hidden = true;
+      els.modalPoster.hidden = false;
+      els.modalPoster.src = item.poster;
+      els.modalPoster.alt = item.title;
+      els.modalPoster.onerror = () => {
+        els.modalPoster.hidden = true;
+        els.modalPosterFallback.hidden = false;
+      };
+    }
+  }
+
+  function openCollectionModal(collectionId) {
+    const col = state.movies.find((x) => x.is_collection && x.collection_id === collectionId);
+    if (!col) return;
+    state.activeCollectionId = col.collection_id;
+    state.activeMovieId = null;
+    state.parentCollection = null;
+    els.modalBackColBtn.hidden = true;
     syncHash();
 
-    els.modalPosterFallback.hidden = true;
-    els.modalPosterFallback.textContent = m.title;
-    els.modalPoster.hidden = false;
-    els.modalPoster.src = m.poster;
-    els.modalPoster.alt = m.title;
-    els.modalPoster.onerror = () => {
-      els.modalPoster.hidden = true;
-      els.modalPosterFallback.hidden = false;
-    };
+    renderModalArt(col);
+    const avail = movieAvailability(col);
+    els.modalPlexBadge.className = `status-badge ${avail}`;
+    els.modalPlexBadge.textContent = stateLabel(avail);
+    els.modalFormats.innerHTML = (col.formats || []).map((f) => `<span class="fmt-chip">${f}</span>`).join("");
+    els.modalTitle.textContent = col.title;
+    const cs = col.collection_summary || { total: (col.collection_movies || []).length, disc_label: "None", plex_label: "None" };
+    els.modalMetaLine.textContent = `${cs.total} movies${col.year_range ? ` · ${col.year_range}` : ""}`;
+    els.modalGenres.innerHTML = "";
+    for (const g of col.genres || []) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "genre-pill";
+      btn.textContent = g;
+      btn.addEventListener("click", () => {
+        state.genre = g;
+        closeModal();
+        syncControls();
+        onFiltersChanged();
+      });
+      els.modalGenres.appendChild(btn);
+    }
+    els.modalSeriesWrap.hidden = true;
+    els.modalCollectionWrap.hidden = false;
+    els.modalCollectionSummary.innerHTML = `
+      <span class="series-pill ${cs.complete_on_disc ? "complete" : ""}">Disc: ${cs.disc_label}</span>
+      <span class="series-pill ${cs.complete_on_plex ? "complete" : ""}">Plex: ${cs.plex_label}</span>
+    `;
+    els.modalCollectionMovies.innerHTML = "";
+    for (const mem of col.collection_movies || []) {
+      const mAvail = movieAvailability(mem);
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "collection-member-card";
+      btn.innerHTML = `
+        <div class="collection-member-poster">
+          <img src="${mem.poster}" alt="${mem.title}" loading="lazy" />
+          <span class="plex-badge ${mAvail}">${stateLabel(mAvail)}</span>
+        </div>
+        <div class="collection-member-title">${mem.title}</div>
+        <div class="collection-member-meta">${mem.year || "—"}${mem.formats && mem.formats.length ? ` · ${mem.formats.join(", ")}` : ""}</div>
+      `;
+      btn.addEventListener("click", () => {
+        state.parentCollection = col;
+        openModal(mem.id);
+      });
+      els.modalCollectionMovies.appendChild(btn);
+    }
+
+    els.modalOverview.textContent = "";
+    els.modalNotesWrap.hidden = !col.notes;
+    els.modalNotes.textContent = col.notes || "";
+    els.modalTmdbLink.hidden = true;
+    els.modalRollAgainBtn.hidden = !state.openedViaRandom || state.filtered.length < 2;
+    els.modalBackdrop.hidden = false;
+    document.body.classList.add("modal-open");
+  }
+
+  function findMovieById(movieId) {
+    const direct = state.movies.find((x) => !x.is_collection && x.id === movieId);
+    if (direct) return direct;
+    for (const item of state.movies) {
+      if (item.is_collection) {
+        const hit = (item.collection_movies || []).find((mem) => mem.id === movieId);
+        if (hit) return hit;
+      }
+    }
+    return null;
+  }
+
+  function openModal(movieId) {
+    const m = findMovieById(movieId);
+    if (!m) return;
+    state.activeMovieId = m.id;
+    state.activeCollectionId = null;
+    if (state.parentCollection) {
+      els.modalBackColBtn.hidden = false;
+      els.modalBackColBtn.textContent = `← Back to ${state.parentCollection.title}`;
+      els.modalBackColBtn.onclick = () => openCollectionModal(state.parentCollection.collection_id);
+    } else {
+      els.modalBackColBtn.hidden = true;
+    }
+    syncHash();
+
+    renderModalArt(m);
+    els.modalCollectionWrap.hidden = true;
 
     const avail = movieAvailability(m);
     els.modalPlexBadge.className = `status-badge ${avail}`;
@@ -368,24 +525,32 @@
 
   function closeModal() {
     state.activeMovieId = null;
+    state.activeCollectionId = null;
+    state.parentCollection = null;
     els.modalBackdrop.hidden = true;
     document.body.classList.remove("modal-open");
     syncHash();
   }
 
   function stepModal(delta) {
-    if (!state.activeMovieId || state.filtered.length === 0) return;
-    const idx = state.filtered.findIndex((m) => m.id === state.activeMovieId);
+    if ((!state.activeMovieId && !state.activeCollectionId) || state.filtered.length === 0) return;
+    const curKey = state.activeCollectionId ? `col-${state.activeCollectionId}` : state.activeMovieId;
+    const idx = state.filtered.findIndex((m) => m.id === curKey);
     const nextIdx = idx === -1 ? 0 : (idx + delta + state.filtered.length) % state.filtered.length;
+    const nextItem = state.filtered[nextIdx];
     state.openedViaRandom = false;
-    openModal(state.filtered[nextIdx].id);
+    state.parentCollection = null;
+    if (nextItem.is_collection) openCollectionModal(nextItem.collection_id);
+    else openModal(nextItem.id);
   }
 
   function pickRandom() {
     if (state.filtered.length === 0) return;
     const pick = state.filtered[Math.floor(Math.random() * state.filtered.length)];
     state.openedViaRandom = true;
-    openModal(pick.id);
+    state.parentCollection = null;
+    if (pick.is_collection) openCollectionModal(pick.collection_id);
+    else openModal(pick.id);
   }
 
   function resetFilters() {
@@ -503,7 +668,8 @@
     syncControls();
     filterAndSort();
     renderGrid();
-    if (state.activeMovieId) openModal(state.activeMovieId);
+    if (state.activeCollectionId) openCollectionModal(state.activeCollectionId);
+    else if (state.activeMovieId) openModal(state.activeMovieId);
   });
 
   async function init() {
@@ -519,13 +685,14 @@
     }
     if (data.home_url) els.homeLink.href = data.home_url;
     if (data.generated_at) {
-      els.footerMeta.textContent = `Updated ${new Date(data.generated_at).toLocaleDateString()} · ${state.movies.length} movies`;
+      els.footerMeta.textContent = `Updated ${new Date(data.generated_at).toLocaleDateString()} · ${state.movies.length} items`;
     }
     populateDropdowns();
     syncControls();
     filterAndSort();
     renderGrid();
-    if (state.activeMovieId) openModal(state.activeMovieId);
+    if (state.activeCollectionId) openCollectionModal(state.activeCollectionId);
+    else if (state.activeMovieId) openModal(state.activeMovieId);
   }
 
   init().catch((err) => {

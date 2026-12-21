@@ -290,6 +290,9 @@
     <div class="toolbar-row">
       <div class="btn-row">
         <button id="tabMoviesBtn" class="btn active" type="button">Movies</button>
+        <button id="tabCollectionsBtn" class="btn" type="button">
+          Collections <span id="collectionsBadge" class="badge" hidden>0</span>
+        </button>
         <button id="tabQueueBtn" class="btn" type="button">
           Queue &amp; Needs Review <span id="reviewBadge" class="badge badge-warn" hidden>0</span>
         </button>
@@ -320,6 +323,14 @@
   <main class="content">
     <section id="moviesSection">
       <div id="movieGrid" class="movie-grid"></div>
+    </section>
+
+    <section id="collectionsSection" hidden>
+      <div class="toolbar-row" style="margin-bottom: 12px;">
+        <span class="meta-pill">Group movies (e.g. trilogies or box sets) into a single public collection card.</span>
+        <button id="newCollectionBtn" class="btn btn-primary" type="button">+ New Collection</button>
+      </div>
+      <div id="collectionsList" class="queue-list"></div>
     </section>
 
     <section id="queueSection" hidden>
@@ -452,6 +463,44 @@
     </div>
   </div>
 
+  <!-- Collection Modal -->
+  <div id="colBackdrop" class="modal-backdrop" hidden>
+    <div class="modal">
+      <div class="modal-header">
+        <h2 id="colModalTitle">New Collection</h2>
+        <button id="closeColBtn" class="btn" type="button">✕</button>
+      </div>
+      <div class="grid-2">
+        <div class="field">
+          <label>Collection Title</label>
+          <input id="colTitle" class="input" type="text" placeholder="e.g. The Lord of the Rings Trilogy" />
+        </div>
+        <div class="field">
+          <label>Cover Poster</label>
+          <select id="colCoverSelect" class="select">
+            <option value="">Auto 2×2 Mosaic</option>
+          </select>
+        </div>
+      </div>
+      <div class="field">
+        <label>Notes</label>
+        <textarea id="colNotes" class="textarea" rows="2"></textarea>
+        <div class="check-row" style="margin-top:4px;">
+          <label><input id="colNotesPublic" type="checkbox" /> Make notes public</label>
+          <label><input id="colHidden" type="checkbox" /> Hidden from public site</label>
+        </div>
+      </div>
+      <div class="field">
+        <label>Member Movies (<span id="colMemberCount">0</span> selected)</label>
+        <input id="colMovieSearch" class="input" type="search" placeholder="Filter movies to add…" />
+        <div id="colMovieList" style="max-height:240px; overflow-y:auto; display:flex; flex-direction:column; gap:4px; margin-top:6px; border:1px solid var(--border); border-radius:8px; padding:8px;"></div>
+      </div>
+      <div class="btn-row" style="justify-content:flex-end;">
+        <button id="saveColBtn" class="btn btn-primary" type="button">Save Collection</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Settings Modal -->
   <div id="settingsBackdrop" class="modal-backdrop" hidden>
     <div class="modal">
@@ -501,7 +550,7 @@
 
   <script>
     (() => {
-      const state = { movies: [], queue: [], config: {}, activeTab: "movies", editingId: null };
+      const state = { movies: [], collections: [], queue: [], config: {}, activeTab: "movies", editingId: null, editingColId: null, colSelectedIds: new Set() };
       const $ = (id) => document.getElementById(id);
 
       function toast(msg, ms = 3200) {
@@ -524,8 +573,12 @@
       async function loadData() {
         const data = await api("/api/data");
         state.movies = data.movies || [];
+        state.collections = data.collections || [];
         state.queue = data.scan_queue || [];
         state.config = data.config || {};
+
+        $("collectionsBadge").hidden = state.collections.length === 0;
+        $("collectionsBadge").textContent = String(state.collections.length);
 
         const pendingCount = state.queue.filter((q) => q.status === "pending").length;
         const reviewCount = state.queue.filter((q) => q.status === "needs_review").length;
@@ -542,6 +595,7 @@
         $("publishBtn").classList.toggle("btn-warn-publish", Boolean(data.has_unpublished_changes));
 
         renderMovies();
+        renderCollections();
         renderQueue();
       }
 
@@ -842,19 +896,152 @@
         renderSeasonRows(cur);
       });
 
+      function renderCollections() {
+        const list = $("collectionsList");
+        list.innerHTML = "";
+        if (state.collections.length === 0) {
+          list.innerHTML = `<div class="meta-pill">No collections yet. Click "+ New Collection" to group movies.</div>`;
+          return;
+        }
+        const byId = new Map(state.movies.map((m) => [m.id, m]));
+        for (const col of state.collections) {
+          const members = (col.movie_ids || []).map((id) => byId.get(id)).filter(Boolean);
+          const discCount = members.filter((m) => (m.formats || []).length > 0 || m.availability === "both" || m.availability === "disc_only").length;
+          const plexCount = members.filter((m) => m.availability === "both" || m.availability === "plex_only" || m.in_plex === "yes" || m.in_plex === "partial").length;
+          const card = document.createElement("div");
+          card.className = "queue-card";
+          card.innerHTML = `
+            <div class="queue-top">
+              <div>
+                <strong>${col.title}</strong> ${col.hidden ? '<span class="badge" style="background:#3f3f46;">Hidden</span>' : ""}
+                <div class="meta-pill">${members.length} titles · Disc: ${discCount}/${members.length} · Plex: ${plexCount}/${members.length}</div>
+              </div>
+              <div class="btn-row">
+                <button class="btn edit-col-btn" type="button">Edit</button>
+                <button class="btn btn-danger del-col-btn" type="button">Delete</button>
+              </div>
+            </div>
+            <div class="btn-row">${members.map((m) => `<span class="badge" style="background:var(--surface-2);border:1px solid var(--border);">${m.title}</span>`).join("")}</div>
+          `;
+          card.querySelector(".edit-col-btn").addEventListener("click", () => openCollectionModal(col));
+          card.querySelector(".del-col-btn").addEventListener("click", async () => {
+            if (!confirm(`Delete collection "${col.title}"? (Member movies will remain on your shelf.)`)) return;
+            await api(`/api/collections/${col.id}`, { method: "DELETE" });
+            toast("Collection deleted.");
+            await loadData();
+          });
+          list.appendChild(card);
+        }
+      }
+
+      function renderColMemberPicker() {
+        const q = $("colMovieSearch").value.trim().toLowerCase();
+        const box = $("colMovieList");
+        box.innerHTML = "";
+        $("colMemberCount").textContent = String(state.colSelectedIds.size);
+
+        const covSel = $("colCoverSelect");
+        const prevCov = covSel.value;
+        covSel.innerHTML = `<option value="">Auto 2×2 Mosaic</option>`;
+        for (const m of state.movies) {
+          if (state.colSelectedIds.has(m.id)) {
+            const opt = document.createElement("option");
+            opt.value = m.id;
+            opt.textContent = m.title;
+            covSel.appendChild(opt);
+          }
+        }
+        covSel.value = state.colSelectedIds.has(prevCov) ? prevCov : "";
+
+        const sorted = [...state.movies].sort((a, b) => {
+          const aSel = state.colSelectedIds.has(a.id) ? 0 : 1;
+          const bSel = state.colSelectedIds.has(b.id) ? 0 : 1;
+          return aSel - bSel || a.title.localeCompare(b.title);
+        });
+        for (const m of sorted) {
+          if (q && !`${m.title} ${m.year || ""}`.toLowerCase().includes(q)) continue;
+          const label = document.createElement("label");
+          label.style.cssText = "display:flex;align-items:center;gap:8px;cursor:pointer;font-size:13px;";
+          const cb = document.createElement("input");
+          cb.type = "checkbox";
+          cb.checked = state.colSelectedIds.has(m.id);
+          cb.addEventListener("change", () => {
+            if (cb.checked) state.colSelectedIds.add(m.id);
+            else state.colSelectedIds.delete(m.id);
+            renderColMemberPicker();
+          });
+          const span = document.createElement("span");
+          span.textContent = `${m.title} (${m.year || "—"})`;
+          label.append(cb, span);
+          box.appendChild(label);
+        }
+      }
+
+      function openCollectionModal(col = null) {
+        state.editingColId = col ? col.id : null;
+        $("colModalTitle").textContent = col ? `Edit Collection: ${col.title}` : "New Collection";
+        $("colTitle").value = col ? col.title : "";
+        $("colNotes").value = col ? (col.notes || "") : "";
+        $("colNotesPublic").checked = col ? Boolean(col.notes_public) : false;
+        $("colHidden").checked = col ? Boolean(col.hidden) : false;
+        $("colMovieSearch").value = "";
+        state.colSelectedIds = new Set(col ? (col.movie_ids || []) : []);
+        renderColMemberPicker();
+        $("colCoverSelect").value = (col && col.cover_movie_id) || "";
+        $("colBackdrop").hidden = false;
+      }
+
       $("tabMoviesBtn").addEventListener("click", () => {
         $("tabMoviesBtn").classList.add("active");
+        $("tabCollectionsBtn").classList.remove("active");
         $("tabQueueBtn").classList.remove("active");
         $("moviesSection").hidden = false;
         $("movieFilters").hidden = false;
+        $("collectionsSection").hidden = true;
+        $("queueSection").hidden = true;
+      });
+      $("tabCollectionsBtn").addEventListener("click", () => {
+        $("tabCollectionsBtn").classList.add("active");
+        $("tabMoviesBtn").classList.remove("active");
+        $("tabQueueBtn").classList.remove("active");
+        $("moviesSection").hidden = true;
+        $("movieFilters").hidden = true;
+        $("collectionsSection").hidden = false;
         $("queueSection").hidden = true;
       });
       $("tabQueueBtn").addEventListener("click", () => {
         $("tabQueueBtn").classList.add("active");
         $("tabMoviesBtn").classList.remove("active");
+        $("tabCollectionsBtn").classList.remove("active");
         $("moviesSection").hidden = true;
         $("movieFilters").hidden = true;
+        $("collectionsSection").hidden = true;
         $("queueSection").hidden = false;
+      });
+
+      $("newCollectionBtn").addEventListener("click", () => openCollectionModal(null));
+      $("closeColBtn").addEventListener("click", () => { $("colBackdrop").hidden = true; });
+      $("colMovieSearch").addEventListener("input", renderColMemberPicker);
+      $("saveColBtn").addEventListener("click", async () => {
+        const title = $("colTitle").value.trim();
+        if (!title) return toast("Collection title is required.");
+        const payload = {
+          title,
+          notes: $("colNotes").value,
+          notes_public: $("colNotesPublic").checked,
+          hidden: $("colHidden").checked,
+          cover_movie_id: $("colCoverSelect").value || null,
+          movie_ids: Array.from(state.colSelectedIds),
+        };
+        if (state.editingColId) {
+          await api(`/api/collections/${state.editingColId}`, { method: "PUT", body: JSON.stringify(payload) });
+          toast("Collection updated.");
+        } else {
+          await api("/api/collections", { method: "POST", body: JSON.stringify(payload) });
+          toast("Collection created.");
+        }
+        $("colBackdrop").hidden = true;
+        await loadData();
       });
 
       $("searchInput").addEventListener("input", renderMovies);

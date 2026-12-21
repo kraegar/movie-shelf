@@ -391,6 +391,20 @@ def default_movie_record(
     return rec
 
 
+def default_collection_record(collection_id: str, title: str = "") -> dict[str, Any]:
+    """Return a collection record grouping multiple movies/series."""
+    return {
+        "id": str(collection_id),
+        "title": str(title),
+        "notes": "",
+        "notes_public": False,
+        "cover_movie_id": None,
+        "movie_ids": [],
+        "hidden": False,
+        "date_added": utc_now_iso(),
+    }
+
+
 def load_movies_db() -> dict[str, Any]:
     """Load data/movies.json or return an empty structure."""
     ensure_directories()
@@ -403,9 +417,11 @@ def load_movies_db() -> dict[str, Any]:
                 "last_modified": None,
             },
             "movies": [],
+            "collections": [],
         }
     data.setdefault("meta", {})
     data.setdefault("movies", [])
+    data.setdefault("collections", [])
     return data
 
 
@@ -546,19 +562,142 @@ def serialize_public_movie(movie: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def compute_collection_summary(members: list[dict[str, Any]]) -> dict[str, Any]:
+    """Compute collection-level disc/Plex completeness summary from serialized members."""
+    total = len(members)
+    disc_count = sum(1 for m in members if (m.get("formats") or []) or m.get("availability") in ("both", "disc_only"))
+    plex_count = sum(1 for m in members if m.get("availability") in ("both", "plex_only") or m.get("in_plex") in ("yes", "partial"))
+    both_count = sum(1 for m in members if m.get("availability") == "both")
+
+    complete_on_disc = total > 0 and disc_count == total
+    complete_on_plex = total > 0 and plex_count == total
+    complete_on_both = total > 0 and both_count == total
+
+    disc_label = f"All ({total})" if complete_on_disc else (f"{disc_count}/{total}" if disc_count > 0 else "None")
+    plex_label = f"All ({total})" if complete_on_plex else (f"{plex_count}/{total}" if plex_count > 0 else "None")
+
+    if complete_on_both:
+        badge_label = f"{total} · Full Both"
+    elif complete_on_disc:
+        badge_label = f"{total} · Full Disc"
+    elif complete_on_plex:
+        badge_label = f"{total} · Full Plex"
+    else:
+        badge_label = f"{total} Movies"
+
+    return {
+        "total": total,
+        "disc_count": disc_count,
+        "plex_count": plex_count,
+        "both_count": both_count,
+        "complete_on_disc": complete_on_disc,
+        "complete_on_plex": complete_on_plex,
+        "complete_on_both": complete_on_both,
+        "disc_label": disc_label,
+        "plex_label": plex_label,
+        "badge_label": badge_label,
+    }
+
+
+def serialize_public_collection(col: dict[str, Any], members: list[dict[str, Any]]) -> dict[str, Any]:
+    """Serialize a movie collection and its stripped member items for site/movies.json."""
+    summary = compute_collection_summary(members)
+    cover_id = col.get("cover_movie_id")
+    cover_member = next((m for m in members if m["id"] == cover_id), None) if cover_id else None
+    if cover_member is not None:
+        primary_poster = cover_member["poster"]
+        cover_images = [primary_poster]
+    else:
+        primary_poster = members[0]["poster"]
+        cover_images = [m["poster"] for m in members[:4]]
+
+    if summary["disc_count"] > 0 and summary["plex_count"] > 0:
+        availability = "both"
+    elif summary["plex_count"] > 0:
+        availability = "plex_only"
+    elif summary["disc_count"] > 0:
+        availability = "disc_only"
+    else:
+        availability = "none"
+
+    if summary["complete_on_plex"]:
+        in_plex = "yes"
+    elif summary["plex_count"] > 0:
+        in_plex = "partial"
+    else:
+        in_plex = "no"
+
+    years = [int(m.get("year") or 0) for m in members if int(m.get("year") or 0) > 0]
+    min_year = min(years) if years else 0
+    max_year = max(years) if years else 0
+    year_range = f"{min_year}–{max_year}" if (min_year and max_year and min_year != max_year) else (str(max_year) if max_year else "")
+
+    genres = sorted({g for m in members for g in m.get("genres", [])})
+    formats = normalize_formats([f for m in members for f in m.get("formats", [])])
+    all_tv = all((m.get("media_type") or "movie") == "tv" for m in members)
+    notes_public = bool(col.get("notes_public", False))
+    public_notes = str(col.get("notes") or "") if notes_public else ""
+
+    return {
+        "id": f"col-{col['id']}",
+        "is_collection": True,
+        "collection_id": str(col["id"]),
+        "media_type": "tv" if all_tv else "movie",
+        "tmdb_id": None,
+        "title": str(col.get("title") or "Untitled Collection"),
+        "year": max_year,
+        "year_range": year_range,
+        "genres": genres,
+        "formats": formats,
+        "poster": primary_poster,
+        "cover_images": cover_images,
+        "in_plex": in_plex,
+        "plex_match_mode": "auto",
+        "availability": availability,
+        "total_seasons": 0,
+        "seasons": [],
+        "tv_summary": None,
+        "collection_summary": summary,
+        "collection_movies": members,
+        "date_added": str(col.get("date_added") or ""),
+        "runtime": 0,
+        "director": "",
+        "overview": "",
+        "notes": public_notes,
+    }
+
+
 def build_public_payload(movies_db: dict[str, Any] | None = None) -> dict[str, Any]:
     """Construct the stripped public site/movies.json payload."""
     if movies_db is None:
         movies_db = load_movies_db()
 
-    public_movies = [
+    visible_movies = [
         serialize_public_movie(m)
         for m in movies_db.get("movies", [])
         if not m.get("hidden", False)
     ]
-    public_movies.sort(key=lambda m: (m["title"].lower(), m["year"]))
+    visible_by_id = {m["id"]: m for m in visible_movies}
 
-    genres = sorted({g for m in public_movies for g in m.get("genres", [])})
+    grouped_ids: set[str] = set()
+    public_collections: list[dict[str, Any]] = []
+    for col in movies_db.get("collections", []):
+        if col.get("hidden", False):
+            continue
+        members: list[dict[str, Any]] = []
+        for raw_mid in col.get("movie_ids", []):
+            mid = str(raw_mid)
+            if mid in visible_by_id and mid not in grouped_ids:
+                members.append(visible_by_id[mid])
+                grouped_ids.add(mid)
+        if members:
+            public_collections.append(serialize_public_collection(col, members))
+
+    public_items = [m for m in visible_movies if m["id"] not in grouped_ids]
+    public_items.extend(public_collections)
+    public_items.sort(key=lambda m: (m["title"].lower(), m["year"]))
+
+    genres = sorted({g for m in public_items for g in m.get("genres", [])})
     cfg = load_config()
     return {
         "generated_at": utc_now_iso(),
@@ -566,5 +705,5 @@ def build_public_payload(movies_db: dict[str, Any] | None = None) -> dict[str, A
         "home_url": cfg.get("home_url", "https://example.com/"),
         "genres": genres,
         "formats": list(FORMATS),
-        "movies": public_movies,
+        "movies": public_items,
     }

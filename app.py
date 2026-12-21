@@ -36,6 +36,7 @@ from storage import (
     compute_availability,
     compute_in_plex,
     compute_tv_summary,
+    default_collection_record,
     default_movie_record,
     ensure_directories,
     get_plex_token,
@@ -139,6 +140,15 @@ class ConfigUpdatePayload(BaseModel):
 
 class PublishPayload(BaseModel):
     dry_run: bool = False
+
+
+class CollectionPayload(BaseModel):
+    title: str
+    notes: str = ""
+    notes_public: bool = False
+    cover_movie_id: str | None = None
+    movie_ids: list[str] = []
+    hidden: bool = False
 
 
 def _public_config_summary(cfg: dict[str, Any]) -> dict[str, Any]:
@@ -255,6 +265,7 @@ def get_all_data() -> dict[str, Any]:
         "has_unpublished_changes": has_unpublished_changes(db),
         "last_publish": db.get("meta", {}).get("last_publish"),
         "movies": movies,
+        "collections": db.get("collections", []),
         "scan_queue": queue,
         "config": _public_config_summary(cfg),
         "formats": FORMATS,
@@ -597,8 +608,102 @@ def delete_movie(movie_id: str) -> dict[str, Any]:
     if len(remaining) == len(movies):
         raise HTTPException(status_code=404, detail=f"Movie {movie_id} not found")
     db["movies"] = remaining
+    for col in db.get("collections", []):
+        col["movie_ids"] = [mid for mid in col.get("movie_ids", []) if str(mid) != movie_id]
+        if col.get("cover_movie_id") == movie_id:
+            col["cover_movie_id"] = None
     save_movies_db(db)
     return {"status": "ok", "deleted": movie_id}
+
+
+def _slugify_collection_id(title: str, existing_ids: set[str]) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-") or "collection"
+    candidate = slug
+    n = 2
+    while candidate in existing_ids:
+        candidate = f"{slug}-{n}"
+        n += 1
+    return candidate
+
+
+def _normalize_collection_membership(
+    collections: list[dict[str, Any]],
+    active_id: str,
+    movie_ids: list[str],
+) -> list[str]:
+    deduped: list[str] = []
+    for raw in movie_ids:
+        mid = str(raw).strip()
+        if mid and mid not in deduped:
+            deduped.append(mid)
+    assigned = set(deduped)
+    for col in collections:
+        if str(col.get("id")) != active_id:
+            col["movie_ids"] = [str(x) for x in col.get("movie_ids", []) if str(x) not in assigned]
+    return deduped
+
+
+@app.post("/api/collections")
+def create_collection(payload: CollectionPayload) -> dict[str, Any]:
+    title = payload.title.strip()
+    if not title:
+        raise HTTPException(status_code=400, detail="Collection title is required")
+    db = load_movies_db()
+    collections = db.setdefault("collections", [])
+    existing_ids = {str(c.get("id")) for c in collections}
+    col_id = _slugify_collection_id(title, existing_ids)
+    col = default_collection_record(col_id, title)
+    clean_ids = _normalize_collection_membership(collections, col_id, payload.movie_ids)
+    col.update(
+        {
+            "title": title,
+            "notes": payload.notes,
+            "notes_public": bool(payload.notes_public),
+            "cover_movie_id": payload.cover_movie_id if payload.cover_movie_id in clean_ids else None,
+            "movie_ids": clean_ids,
+            "hidden": bool(payload.hidden),
+        }
+    )
+    collections.append(col)
+    save_movies_db(db)
+    return {"status": "ok", "collection": col}
+
+
+@app.put("/api/collections/{collection_id}")
+def update_collection(collection_id: str, payload: CollectionPayload) -> dict[str, Any]:
+    title = payload.title.strip()
+    if not title:
+        raise HTTPException(status_code=400, detail="Collection title is required")
+    db = load_movies_db()
+    collections = db.setdefault("collections", [])
+    col = next((c for c in collections if str(c.get("id")) == collection_id), None)
+    if col is None:
+        raise HTTPException(status_code=404, detail=f"Collection {collection_id} not found")
+    clean_ids = _normalize_collection_membership(collections, collection_id, payload.movie_ids)
+    col.update(
+        {
+            "title": title,
+            "notes": payload.notes,
+            "notes_public": bool(payload.notes_public),
+            "cover_movie_id": payload.cover_movie_id if payload.cover_movie_id in clean_ids else None,
+            "movie_ids": clean_ids,
+            "hidden": bool(payload.hidden),
+        }
+    )
+    save_movies_db(db)
+    return {"status": "ok", "collection": col}
+
+
+@app.delete("/api/collections/{collection_id}")
+def delete_collection(collection_id: str) -> dict[str, Any]:
+    db = load_movies_db()
+    collections = db.setdefault("collections", [])
+    before = len(collections)
+    db["collections"] = [c for c in collections if str(c.get("id")) != collection_id]
+    if len(db["collections"]) == before:
+        raise HTTPException(status_code=404, detail=f"Collection {collection_id} not found")
+    save_movies_db(db)
+    return {"status": "ok", "deleted": collection_id}
 
 
 @app.post("/api/plex/sync")

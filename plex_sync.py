@@ -92,6 +92,7 @@ def fetch_plex_movie_index(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
     all_items: list[dict[str, Any]] = []
     seen_rating_keys: set[str] = set()
     seen_tmdb_ids: set[int] = set()
+    seen_imdb_ids: set[str] = set()
     libraries_scanned: list[str] = []
     total_plex_movies = 0
 
@@ -152,14 +153,19 @@ def fetch_plex_movie_index(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
                 by_title_only.setdefault(norm, []).append(entry)
 
             dedup_tmdb = entry["tmdb_id"]
+            dedup_imdb = entry["imdb_id"]
             if rating_key and rating_key in seen_rating_keys:
                 continue
             if dedup_tmdb is not None and dedup_tmdb in seen_tmdb_ids:
+                continue
+            if dedup_imdb and dedup_imdb in seen_imdb_ids:
                 continue
             if rating_key:
                 seen_rating_keys.add(rating_key)
             if dedup_tmdb is not None:
                 seen_tmdb_ids.add(dedup_tmdb)
+            if dedup_imdb:
+                seen_imdb_ids.add(dedup_imdb)
             all_items.append(entry)
 
     return {
@@ -198,6 +204,7 @@ def fetch_plex_tv_index(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
     all_items: list[dict[str, Any]] = []
     seen_rating_keys: set[str] = set()
     seen_tmdb_ids: set[int] = set()
+    seen_imdb_ids: set[str] = set()
     libraries_scanned: list[str] = []
     total_plex_shows = 0
 
@@ -276,14 +283,19 @@ def fetch_plex_tv_index(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
                 by_title_only.setdefault(norm, []).append(entry)
 
             dedup_tmdb = entry["tmdb_id"]
+            dedup_imdb = entry["imdb_id"]
             if rating_key and rating_key in seen_rating_keys:
                 continue
             if dedup_tmdb is not None and dedup_tmdb in seen_tmdb_ids:
+                continue
+            if dedup_imdb and dedup_imdb in seen_imdb_ids:
                 continue
             if rating_key:
                 seen_rating_keys.add(rating_key)
             if dedup_tmdb is not None:
                 seen_tmdb_ids.add(dedup_tmdb)
+            if dedup_imdb:
+                seen_imdb_ids.add(dedup_imdb)
             all_items.append(entry)
 
     return {
@@ -361,8 +373,10 @@ def sync_plex(cfg: dict[str, Any] | None = None, fetch_posters: bool = True) -> 
 
     matched_rating_keys: set[str] = set()
     matched_tmdb_ids: set[int] = set()
+    matched_imdb_ids: set[str] = set()
     matched_tv_rating_keys: set[str] = set()
     matched_tv_tmdb_ids: set[int] = set()
+    matched_tv_imdb_ids: set[str] = set()
     existing_ids: set[str] = {str(m.get("id")) for m in movies}
     posters_cached = 0
 
@@ -378,6 +392,8 @@ def sync_plex(cfg: dict[str, Any] | None = None, fetch_posters: bool = True) -> 
                     matched_tv_rating_keys.add(hit["rating_key"])
                 if hit.get("tmdb_id") is not None:
                     matched_tv_tmdb_ids.add(int(hit["tmdb_id"]))
+                if hit.get("imdb_id"):
+                    matched_tv_imdb_ids.add(str(hit["imdb_id"]))
                 plex_season_set = set(hit.get("seasons") or [])
                 season_map = {s["season"]: s for s in normalize_seasons(movie.get("seasons"))}
                 for s_num, s_obj in season_map.items():
@@ -417,6 +433,8 @@ def sync_plex(cfg: dict[str, Any] | None = None, fetch_posters: bool = True) -> 
                 matched_rating_keys.add(hit["rating_key"])
             if hit.get("tmdb_id") is not None:
                 matched_tmdb_ids.add(int(hit["tmdb_id"]))
+            if hit.get("imdb_id"):
+                matched_imdb_ids.add(str(hit["imdb_id"]))
             if fetch_posters and hit.get("thumb") and not movie.get("custom_poster"):
                 try:
                     if _download_plex_poster(plex_url, plex_token, hit["thumb"], movie["id"], verify_ssl=verify_ssl):
@@ -455,11 +473,18 @@ def sync_plex(cfg: dict[str, Any] | None = None, fetch_posters: bool = True) -> 
     for item in index["all_items"]:
         rk = item.get("rating_key") or ""
         tid = item.get("tmdb_id")
-        if (rk and rk in matched_rating_keys) or (tid is not None and int(tid) in matched_tmdb_ids):
+        iid = item.get("imdb_id") or ""
+        if (
+            (rk and rk in matched_rating_keys)
+            or (tid is not None and int(tid) in matched_tmdb_ids)
+            or (iid and iid in matched_imdb_ids)
+        ):
             continue
 
         base_id = f"tmdb-{tid}" if tid is not None else f"plex-{rk}"
         movie_id = base_id if base_id not in existing_ids else f"plex-{rk}"
+        if movie_id in existing_ids:
+            continue
         existing_ids.add(movie_id)
 
         rec = default_movie_record(
@@ -495,11 +520,18 @@ def sync_plex(cfg: dict[str, Any] | None = None, fetch_posters: bool = True) -> 
     for item in tv_index["all_items"]:
         rk = item.get("rating_key") or ""
         tid = item.get("tmdb_id")
-        if (rk and rk in matched_tv_rating_keys) or (tid is not None and int(tid) in matched_tv_tmdb_ids):
+        iid = item.get("imdb_id") or ""
+        if (
+            (rk and rk in matched_tv_rating_keys)
+            or (tid is not None and int(tid) in matched_tv_tmdb_ids)
+            or (iid and iid in matched_tv_imdb_ids)
+        ):
             continue
 
         base_id = f"tv-tmdb-{tid}" if tid is not None else f"plex-tv-{rk}"
         show_id = base_id if base_id not in existing_ids else f"plex-tv-{rk}"
+        if show_id in existing_ids:
+            continue
         existing_ids.add(show_id)
 
         s_rows = [

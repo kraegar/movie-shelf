@@ -130,10 +130,12 @@
         <div class="modal-art-col">
           <div class="modal-art-frame">
             <img id="modalPoster" src="" alt="" />
+            <div id="modalMosaic" class="cover-mosaic" hidden></div>
             <div id="modalPosterFallback" class="art-fallback" hidden></div>
           </div>
         </div>
         <div class="modal-info-col">
+          <button id="modalBackColBtn" class="btn btn-secondary modal-back-btn" type="button" hidden></button>
           <div class="modal-badges">
             <span id="modalPlexBadge" class="status-badge"></span>
             <span id="modalFormats"></span>
@@ -145,6 +147,11 @@
             <h3 class="section-label">Series Coverage</h3>
             <div id="modalSeriesSummary" class="series-summary-row"></div>
             <div id="modalSeasonsList" class="seasons-list"></div>
+          </div>
+          <div id="modalCollectionWrap" class="modal-section" hidden>
+            <h3 class="section-label">Movies in this Collection</h3>
+            <div id="modalCollectionSummary" class="series-summary-row"></div>
+            <div id="modalCollectionMovies" class="collection-movies-grid"></div>
           </div>
           <p id="modalOverview" class="modal-overview"></p>
           <div id="modalNotesWrap" class="modal-section" hidden>
