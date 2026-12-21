@@ -1,0 +1,17 @@
+# Local secrets & personal collection data
+config.json
+data/
+images/
+site/movies.json
+
+# Python environment & caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.env
+.env.*
+
+# OS files
+.DS_Store
+Thumbs.db

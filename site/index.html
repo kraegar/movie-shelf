@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Movie Shelf</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css?v=1" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand-row">
+        <div class="brand-title-wrap">
+          <a id="homeLink" class="home-link" href="/">← Home</a>
+          <h1 id="siteTitle" class="brand-title">Movie Shelf</h1>
+          <span id="liveCount" class="live-count">Loading…</span>
+        </div>
+        <div class="desktop-header-actions">
+          <button id="randomBtn" class="btn btn-accent" type="button">🎲 Pick Random</button>
+        </div>
+        <div class="mobile-actions">
+          <button id="mobileFilterBtn" class="btn btn-secondary" type="button">
+            Filters <span id="mobileFilterBadge" class="filter-badge" hidden>0</span>
+          </button>
+          <button id="mobileRandomBtn" class="btn btn-accent" type="button">🎲 Random</button>
+        </div>
+      </div>
+
+      <div id="filterBar" class="filter-bar">
+        <div class="filter-group search-group">
+          <input
+            id="searchInput"
+            class="input search-input"
+            type="search"
+            placeholder="Search title, genre, year, director…"
+            aria-label="Search movies"
+          />
+        </div>
+
+        <div class="filter-group" role="group" aria-label="Media type">
+          <div class="pill-row">
+            <button class="pill active" data-type="" type="button">All</button>
+            <button class="pill" data-type="movie" type="button">Movies</button>
+            <button class="pill" data-type="tv" type="button">TV</button>
+          </div>
+        </div>
+
+        <div class="filter-group" role="group" aria-label="Availability state">
+          <div class="pill-row">
+            <button class="pill active" data-state="" type="button">All</button>
+            <button class="pill" data-state="both" type="button">Both</button>
+            <button class="pill" data-state="plex_only" type="button">Only on Plex</button>
+            <button class="pill" data-state="disc_only" type="button">Only on Disc</button>
+          </div>
+        </div>
+
+        <div class="filter-group" role="group" aria-label="Disc format">
+          <div class="pill-row">
+            <button class="pill active" data-format="" type="button">All Formats</button>
+            <button class="pill" data-format="4K" type="button">4K</button>
+            <button class="pill" data-format="Blu-ray" type="button">Blu-ray</button>
+            <button class="pill" data-format="DVD" type="button">DVD</button>
+          </div>
+        </div>
+
+        <div class="filter-group">
+          <select id="genreFilter" class="select" aria-label="Filter by genre">
+            <option value="">All Genres</option>
+          </select>
+        </div>
+
+        <div class="filter-group">
+          <select id="decadeFilter" class="select" aria-label="Filter by decade">
+            <option value="">All Years</option>
+          </select>
+        </div>
+
+        <div class="filter-group">
+          <select id="sortSelect" class="select" aria-label="Sort movies">
+            <option value="title">Title A–Z</option>
+            <option value="year_desc">Year: Newest</option>
+            <option value="year_asc">Year: Oldest</option>
+            <option value="plex">Availability (Both → Plex → Disc)</option>
+            <option value="date_added">Date Added</option>
+          </select>
+        </div>
+
+        <button id="clearAllBtn" class="link-btn" type="button" hidden>Reset</button>
+      </div>
+
+      <div id="activeChips" class="active-chips" hidden></div>
+    </div>
+  </header>
+
+  <main class="main-content">
+    <div id="movieGrid" class="movie-grid" aria-live="polite"></div>
+    <div id="emptyState" class="empty-state" hidden>
+      <p class="empty-title">No movies match your filters.</p>
+      <button id="emptyResetBtn" class="btn btn-secondary" type="button">Clear All Filters</button>
+    </div>
+    <footer class="site-footer">
+      <div id="footerMeta" class="footer-meta"></div>
+    </footer>
+  </main>
+
+  <!-- Mobile Filter Drawer -->
+  <div id="mobileDrawerBackdrop" class="drawer-backdrop" hidden></div>
+  <aside id="mobileDrawer" class="mobile-drawer" aria-hidden="true">
+    <div class="mobile-drawer-header">
+      <h2>Filters</h2>
+      <button id="closeMobileDrawerBtn" class="icon-btn" type="button" aria-label="Close filters">✕</button>
+    </div>
+    <div id="mobileDrawerBody" class="mobile-drawer-body"></div>
+    <div class="mobile-drawer-footer">
+      <button id="mobileClearBtn" class="btn btn-secondary" type="button">Reset All</button>
+      <button id="mobileApplyBtn" class="btn btn-accent" type="button">Done</button>
+    </div>
+  </aside>
+
+  <!-- Movie Detail Modal -->
+  <div id="modalBackdrop" class="modal-backdrop" hidden>
+    <div id="movieModal" class="spotlight-modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <button id="modalCloseBtn" class="modal-close" type="button" aria-label="Close modal">✕</button>
+      <button id="modalPrevBtn" class="modal-nav modal-prev" type="button" aria-label="Previous movie">‹</button>
+      <button id="modalNextBtn" class="modal-nav modal-next" type="button" aria-label="Next movie">›</button>
+      <div class="modal-layout">
+        <div class="modal-art-col">
+          <div class="modal-art-frame">
+            <img id="modalPoster" src="" alt="" />
+            <div id="modalPosterFallback" class="art-fallback" hidden></div>
+          </div>
+        </div>
+        <div class="modal-info-col">
+          <div class="modal-badges">
+            <span id="modalPlexBadge" class="status-badge"></span>
+            <span id="modalFormats"></span>
+          </div>
+          <h2 id="modalTitle" class="modal-title"></h2>
+          <div id="modalMetaLine" class="modal-meta-line"></div>
+          <div id="modalGenres" class="genre-pills"></div>
+          <div id="modalSeriesWrap" class="modal-section" hidden>
+            <h3 class="section-label">Series Coverage</h3>
+            <div id="modalSeriesSummary" class="series-summary-row"></div>
+            <div id="modalSeasonsList" class="seasons-list"></div>
+          </div>
+          <p id="modalOverview" class="modal-overview"></p>
+          <div id="modalNotesWrap" class="modal-section" hidden>
+            <h3 class="section-label">Notes</h3>
+            <p id="modalNotes" class="modal-notes"></p>
+          </div>
+          <div class="modal-footer">
+            <a id="modalTmdbLink" class="btn btn-secondary" href="#" target="_blank" rel="noopener noreferrer" hidden>
+              View on TMDB ↗
+            </a>
+            <button id="modalRollAgainBtn" class="btn btn-secondary" type="button" hidden>🎲 Roll Again</button>
+            <button id="modalCopyLinkBtn" class="btn btn-secondary" type="button">Copy Link</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js?v=1" defer></script>
+</body>
+</html>

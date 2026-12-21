@@ -1,0 +1,17 @@
+{
+  "tmdb_api_key": "",
+  "upc_api_provider": "upcitemdb",
+  "upc_api_url": "https://api.upcitemdb.com/prod/trial/lookup",
+  "upc_api_key": "",
+  "plex_url": "http://192.168.1.100:32400",
+  "plex_token": "",
+  "plex_verify_ssl": true,
+  "plex_movie_libraries": [],
+  "gcs_bucket": "gs://your-bucket-name",
+  "gcs_prefix": "movies/",
+  "site_url": "https://example.com/movies",
+  "home_url": "https://example.com/",
+  "site_title": "Movie Shelf",
+  "admin_host": "127.0.0.1",
+  "admin_port": 8001
+}

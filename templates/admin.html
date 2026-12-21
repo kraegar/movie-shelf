@@ -1,0 +1,1115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Movie Shelf — Local Admin</title>
+  <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js" defer></script>
+  <style>
+    :root {
+      --bg: #08080b;
+      --surface: #111116;
+      --surface-2: #18181f;
+      --border: #262630;
+      --text: #f4f4f5;
+      --muted: #a1a1aa;
+      --accent: #6366f1;
+      --accent-hover: #818cf8;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --danger: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: Inter, system-ui, -apple-system, sans-serif;
+      font-size: 14px;
+    }
+    .toolbar {
+      position: sticky;
+      top: 0;
+      z-index: 30;
+      background: rgba(8, 8, 11, 0.92);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .toolbar-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .brand { display: flex; align-items: baseline; gap: 12px; }
+    .brand h1 { margin: 0; font-size: 1.15rem; font-weight: 700; }
+    .meta-pill { font-size: 12px; color: var(--muted); }
+    .btn-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .btn {
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      border-radius: 8px;
+      padding: 7px 12px;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      text-decoration: none;
+    }
+    .btn:hover { border-color: var(--accent); }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .btn-primary:hover { background: var(--accent-hover); }
+    .btn-warn-publish {
+      background: rgba(245, 158, 11, 0.18);
+      border-color: rgba(245, 158, 11, 0.65);
+      color: #fde68a;
+    }
+    .btn-danger {
+      background: rgba(239, 68, 68, 0.14);
+      border-color: rgba(239, 68, 68, 0.5);
+      color: #fca5a5;
+    }
+    .btn.active { background: rgba(99, 102, 241, 0.25); border-color: var(--accent); }
+    .badge {
+      background: var(--accent);
+      color: #fff;
+      font-size: 11px;
+      font-weight: 700;
+      border-radius: 999px;
+      padding: 1px 6px;
+    }
+    .badge-warn { background: var(--warn); color: #111; }
+    .unpublished-pill {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(245, 158, 11, 0.16);
+      border: 1px solid rgba(245, 158, 11, 0.5);
+      color: #fde68a;
+    }
+    .input, .select, .textarea {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 8px;
+      padding: 7px 10px;
+      font-family: inherit;
+      font-size: 13px;
+      outline: none;
+    }
+    .input:focus, .select:focus, .textarea:focus { border-color: var(--accent); }
+    .content { padding: 20px; max-width: 1600px; margin: 0 auto; }
+    .movie-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(165px, 1fr));
+      gap: 14px;
+    }
+    .movie-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      cursor: pointer;
+      position: relative;
+    }
+    .movie-card:hover { border-color: #45455a; }
+    .movie-card.is-hidden { opacity: 0.48; }
+    .poster-box {
+      aspect-ratio: 2 / 3;
+      background: #0b0b0e;
+      border-radius: 8px;
+      overflow: hidden;
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .poster-box img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .plex-pill {
+      position: absolute;
+      top: 6px;
+      left: 6px;
+      font-size: 10px;
+      font-weight: 700;
+      padding: 2px 6px;
+      border-radius: 999px;
+      background: rgba(0, 0, 0, 0.8);
+      border: 1px solid var(--border);
+    }
+    .plex-pill.both { border-color: rgba(34, 197, 94, 0.7); color: #86efac; }
+    .plex-pill.plex_only { border-color: rgba(56, 189, 248, 0.7); color: #7dd3fc; }
+    .plex-pill.disc_only { border-color: rgba(245, 158, 11, 0.7); color: #fde68a; }
+    .plex-pill.none { border-color: rgba(239, 68, 68, 0.6); color: #fca5a5; }
+    .tv-pill {
+      position: absolute;
+      top: 6px;
+      right: 6px;
+      font-size: 10px;
+      font-weight: 700;
+      padding: 2px 6px;
+      border-radius: 999px;
+      background: rgba(99, 102, 241, 0.88);
+      color: #fff;
+    }
+    .season-table { width: 100%; border-collapse: collapse; margin-top: 6px; }
+    .season-table th, .season-table td {
+      border-bottom: 1px solid var(--border);
+      padding: 6px 4px;
+      font-size: 12px;
+      text-align: left;
+    }
+    .card-title {
+      font-weight: 600;
+      font-size: 13px;
+      line-height: 1.25;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+    .card-meta { font-size: 11px; color: var(--muted); }
+    .queue-list { display: flex; flex-direction: column; gap: 12px; }
+    .queue-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .queue-top {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .cand-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+      gap: 8px;
+    }
+    .cand-btn {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      text-align: left;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 6px;
+      color: var(--text);
+      cursor: pointer;
+    }
+    .cand-btn:hover { border-color: var(--accent); }
+    .cand-btn img { width: 38px; height: 57px; object-fit: cover; border-radius: 4px; background: #000; }
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.72);
+      z-index: 80;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    .modal {
+      width: min(680px, 96vw);
+      max-height: 90vh;
+      overflow-y: auto;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .modal-header { display: flex; justify-content: space-between; align-items: center; }
+    .modal-header h2 { margin: 0; font-size: 1.05rem; }
+    .field { display: flex; flex-direction: column; gap: 4px; }
+    .field label { font-size: 12px; color: var(--muted); }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .check-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+    .toast {
+      position: fixed;
+      bottom: 18px;
+      right: 18px;
+      z-index: 120;
+      background: var(--surface-2);
+      border: 1px solid var(--accent);
+      color: var(--text);
+      padding: 10px 14px;
+      border-radius: 8px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);
+    }
+  </style>
+</head>
+<body>
+  <header class="toolbar">
+    <div class="toolbar-row">
+      <div class="brand">
+        <h1>Movie Shelf — Local Admin</h1>
+        <span id="statsMeta" class="meta-pill">Loading…</span>
+        <span id="unpublishedPill" class="unpublished-pill" hidden>Unpublished changes</span>
+      </div>
+      <div class="btn-row">
+        <button id="phoneScanBtn" class="btn" type="button">📱 Phone Scan</button>
+        <a class="btn" href="/scan">📷 /scan</a>
+        <button id="processQueueBtn" class="btn" type="button">
+          Process Queue <span id="pendingBadge" class="badge" hidden>0</span>
+        </button>
+        <button id="syncPlexBtn" class="btn" type="button">Sync Plex</button>
+        <button id="addMovieBtn" class="btn" type="button">+ Add Movie</button>
+        <button id="settingsBtn" class="btn" type="button">Settings</button>
+        <button id="previewBtn" class="btn" type="button">Preview</button>
+        <button id="dryRunBtn" class="btn" type="button">Dry Run</button>
+        <button id="publishBtn" class="btn btn-primary" type="button">Publish to Cloud</button>
+      </div>
+    </div>
+    <div class="toolbar-row">
+      <div class="btn-row">
+        <button id="tabMoviesBtn" class="btn active" type="button">Movies</button>
+        <button id="tabQueueBtn" class="btn" type="button">
+          Queue &amp; Needs Review <span id="reviewBadge" class="badge badge-warn" hidden>0</span>
+        </button>
+      </div>
+      <div id="movieFilters" class="btn-row">
+        <input id="searchInput" class="input" type="search" placeholder="Search title, genre, year…" />
+        <select id="mediaTypeFilter" class="select">
+          <option value="">All Media</option>
+          <option value="movie">Movies</option>
+          <option value="tv">TV Shows</option>
+        </select>
+        <select id="formatFilter" class="select">
+          <option value="">All Formats</option>
+          <option value="DVD">DVD</option>
+          <option value="Blu-ray">Blu-ray</option>
+          <option value="4K">4K</option>
+        </select>
+        <select id="plexFilter" class="select">
+          <option value="">All States</option>
+          <option value="both">Both (Plex + Disc)</option>
+          <option value="plex_only">Only on Plex</option>
+          <option value="disc_only">Only on Disc</option>
+        </select>
+      </div>
+    </div>
+  </header>
+
+  <main class="content">
+    <section id="moviesSection">
+      <div id="movieGrid" class="movie-grid"></div>
+    </section>
+
+    <section id="queueSection" hidden>
+      <div class="toolbar-row" style="margin-bottom: 12px;">
+        <span class="meta-pill">Pending scans wait for "Process Queue". Ambiguous matches &amp; box sets appear below for review.</span>
+        <div class="btn-row">
+          <button id="requeueErrorsBtn" class="btn" type="button">Re-queue 429/Errors</button>
+          <button id="clearResolvedBtn" class="btn" type="button">Clear Resolved</button>
+        </div>
+      </div>
+      <div id="queueList" class="queue-list"></div>
+    </section>
+  </main>
+
+  <!-- Add Movie Modal -->
+  <div id="addBackdrop" class="modal-backdrop" hidden>
+    <div class="modal">
+      <div class="modal-header">
+        <h2>Add Movie (TMDB Search)</h2>
+        <button id="closeAddBtn" class="btn" type="button">✕</button>
+      </div>
+      <div class="btn-row">
+        <select id="addMediaType" class="select">
+          <option value="movie">Movie</option>
+          <option value="tv">TV Show</option>
+        </select>
+        <input id="addSearchInput" class="input" style="flex:1;" type="search" placeholder="Movie or TV title…" />
+        <input id="addYearInput" class="input" style="width:90px;" type="number" placeholder="Year" />
+        <button id="addSearchBtn" class="btn btn-primary" type="button">Search TMDB</button>
+      </div>
+      <div id="addTvRow" class="check-row" hidden>
+        <label><input id="addCompleteSeries" type="checkbox" checked /> Complete Series</label>
+        <input id="addSeasonsInput" class="input" style="width:160px;" type="text" placeholder="Or seasons e.g. 1, 2-3" />
+      </div>
+      <div class="check-row">
+        <span class="meta-pill">Formats:</span>
+        <label><input type="checkbox" class="add-fmt" value="DVD" /> DVD</label>
+        <label><input type="checkbox" class="add-fmt" value="Blu-ray" checked /> Blu-ray</label>
+        <label><input type="checkbox" class="add-fmt" value="4K" /> 4K</label>
+      </div>
+      <div id="addResults" class="cand-grid"></div>
+    </div>
+  </div>
+
+  <!-- Edit Movie Modal -->
+  <div id="editBackdrop" class="modal-backdrop" hidden>
+    <div class="modal">
+      <div class="modal-header">
+        <h2 id="editModalTitle">Edit Movie</h2>
+        <button id="closeEditBtn" class="btn" type="button">✕</button>
+      </div>
+      <div class="grid-2">
+        <div class="field">
+          <label>Title</label>
+          <input id="editTitle" class="input" type="text" />
+        </div>
+        <div class="field">
+          <label>Year</label>
+          <input id="editYear" class="input" type="number" />
+        </div>
+      </div>
+      <div class="grid-2">
+        <div class="field">
+          <label>Plex Status Override</label>
+          <select id="editPlexMode" class="select">
+            <option value="auto">Auto (from Plex sync)</option>
+            <option value="yes">Yes (Force In Plex)</option>
+            <option value="no">No (Force Missing)</option>
+            <option value="partial">Partial</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Genres (comma-separated)</label>
+          <input id="editGenres" class="input" type="text" />
+        </div>
+      </div>
+      <div id="editFormatRow" class="check-row">
+        <span class="meta-pill">Formats:</span>
+        <label><input type="checkbox" class="edit-fmt" value="DVD" /> DVD</label>
+        <label><input type="checkbox" class="edit-fmt" value="Blu-ray" /> Blu-ray</label>
+        <label><input type="checkbox" class="edit-fmt" value="4K" /> 4K</label>
+        <label style="margin-left:auto;"><input id="editHidden" type="checkbox" /> Hidden from public site</label>
+      </div>
+      <div id="editSeasonsWrap" class="field" style="border-top:1px solid var(--border); padding-top:10px;" hidden>
+        <div class="btn-row" style="justify-content:space-between;">
+          <div class="btn-row">
+            <label class="meta-pill">Total Seasons:</label>
+            <input id="editTotalSeasons" class="input" style="width:72px;" type="number" min="0" />
+          </div>
+          <div class="btn-row">
+            <select id="bulkSeasonFmt" class="select">
+              <option value="Blu-ray">Blu-ray</option>
+              <option value="DVD">DVD</option>
+              <option value="4K">4K</option>
+            </select>
+            <button id="setAllSeasonsBtn" class="btn" type="button">Set All Seasons on Disc</button>
+            <button id="addSeasonRowBtn" class="btn" type="button">+ Season</button>
+          </div>
+        </div>
+        <table class="season-table">
+          <thead><tr><th>Season</th><th>DVD</th><th>Blu-ray</th><th>4K</th><th>Plex Override</th><th></th></tr></thead>
+          <tbody id="editSeasonsBody"></tbody>
+        </table>
+      </div>
+      <div class="field">
+        <label>Notes</label>
+        <textarea id="editNotes" class="textarea" rows="3"></textarea>
+        <label style="margin-top:4px;"><input id="editNotesPublic" type="checkbox" /> Make notes public on static site</label>
+      </div>
+      <div class="field">
+        <label>Custom Poster (URL or upload)</label>
+        <div class="btn-row">
+          <input id="editPosterUrl" class="input" style="flex:1;" type="url" placeholder="https://…" />
+          <button id="uploadPosterUrlBtn" class="btn" type="button">Fetch URL</button>
+          <input id="editPosterFile" type="file" accept="image/*" />
+        </div>
+      </div>
+      <div class="field" style="border-top:1px solid var(--border); padding-top:10px;">
+        <label>Fix Wrong Match / Remake (Search TMDB &amp; Rematch)</label>
+        <div class="btn-row">
+          <input id="rematchInput" class="input" style="flex:1;" type="search" placeholder="Search TMDB to rematch…" />
+          <button id="rematchSearchBtn" class="btn" type="button">Search</button>
+        </div>
+        <div id="rematchResults" class="cand-grid" style="margin-top:6px;"></div>
+      </div>
+      <div class="btn-row" style="justify-content:space-between; border-top:1px solid var(--border); padding-top:10px;">
+        <button id="deleteMovieBtn" class="btn btn-danger" type="button">Delete Movie</button>
+        <button id="saveEditBtn" class="btn btn-primary" type="button">Save Changes</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Settings Modal -->
+  <div id="settingsBackdrop" class="modal-backdrop" hidden>
+    <div class="modal">
+      <div class="modal-header">
+        <h2>Local Settings (config.json)</h2>
+        <button id="closeSettingsBtn" class="btn" type="button">✕</button>
+      </div>
+      <div class="grid-2">
+        <div class="field"><label>TMDB API Key / Token (blank = keep)</label><input id="cfgTmdbKey" class="input" type="password" /></div>
+        <div class="field"><label>UPC API Provider</label><select id="cfgUpcProvider" class="select"><option value="upcitemdb">upcitemdb (100/day trial)</option><option value="barcodespider">barcodespider (1,000/day free)</option><option value="custom">custom</option></select></div>
+        <div class="field"><label>UPC API URL</label><input id="cfgUpcUrl" class="input" type="text" /></div>
+        <div class="field"><label>UPC API Key (blank = keep)</label><input id="cfgUpcKey" class="input" type="password" /></div>
+        <div class="field"><label>Plex URL (e.g. http://192.168.1.100:32400)</label><input id="cfgPlexUrl" class="input" type="text" /></div>
+        <div class="field"><label>Plex X-Plex-Token (blank = keep)</label><input id="cfgPlexToken" class="input" type="password" /></div>
+        <div class="field"><label>GCS Bucket</label><input id="cfgBucket" class="input" type="text" /></div>
+        <div class="field"><label>GCS Prefix</label><input id="cfgPrefix" class="input" type="text" /></div>
+        <div class="field"><label>Site URL</label><input id="cfgSiteUrl" class="input" type="text" /></div>
+        <div class="field"><label>Site Title</label><input id="cfgSiteTitle" class="input" type="text" /></div>
+      </div>
+      <label><input id="cfgPlexSsl" type="checkbox" checked /> Verify Plex SSL certificate</label>
+      <div class="btn-row" style="justify-content:flex-end;">
+        <button id="saveSettingsBtn" class="btn btn-primary" type="button">Save Settings</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" hidden></div>
+
+  <!-- Phone Scan Modal -->
+  <div id="phoneScanBackdrop" class="modal-backdrop" hidden>
+    <div class="modal" style="width:min(440px, 95vw); text-align:center;">
+      <div class="modal-header">
+        <h2>Scan From Your Phone</h2>
+        <button id="closePhoneScanBtn" class="btn" type="button">✕</button>
+      </div>
+      <div id="phoneQrBox" style="display:flex; justify-content:center; padding:12px; background:#fff; border-radius:10px; margin:0 auto;"></div>
+      <div class="btn-row" style="justify-content:center;">
+        <a id="phoneScanLink" href="/scan" target="_blank" style="color:#c7d2fe; word-break:break-all; font-weight:600;"></a>
+      </div>
+      <div class="btn-row" style="justify-content:center;">
+        <button id="copyScanUrlBtn" class="btn btn-primary" type="button">Copy URL</button>
+        <a class="btn" href="/scan">Open /scan here</a>
+      </div>
+      <p id="phoneScanNote" class="meta-pill" style="line-height:1.45; margin:4px 0 0 0;"></p>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      const state = { movies: [], queue: [], config: {}, activeTab: "movies", editingId: null };
+      const $ = (id) => document.getElementById(id);
+
+      function toast(msg, ms = 3200) {
+        const el = $("toast");
+        el.textContent = msg;
+        el.hidden = false;
+        setTimeout(() => { el.hidden = true; }, ms);
+      }
+
+      async function api(url, opts = {}) {
+        const resp = await fetch(url, {
+          headers: { "Content-Type": "application/json", ...(opts.headers || {}) },
+          ...opts,
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok) throw new Error(data.detail || resp.statusText);
+        return data;
+      }
+
+      async function loadData() {
+        const data = await api("/api/data");
+        state.movies = data.movies || [];
+        state.queue = data.scan_queue || [];
+        state.config = data.config || {};
+
+        const pendingCount = state.queue.filter((q) => q.status === "pending").length;
+        const reviewCount = state.queue.filter((q) => q.status === "needs_review").length;
+        $("pendingBadge").hidden = pendingCount === 0;
+        $("pendingBadge").textContent = String(pendingCount);
+        $("reviewBadge").hidden = reviewCount === 0;
+        $("reviewBadge").textContent = String(reviewCount);
+
+        const bothCount = state.movies.filter((m) => m.availability === "both").length;
+        const plexOnlyCount = state.movies.filter((m) => m.availability === "plex_only").length;
+        const discOnlyCount = state.movies.filter((m) => m.availability === "disc_only").length;
+        $("statsMeta").textContent = `${state.movies.length} movies · ${bothCount} both · ${plexOnlyCount} Plex only · ${discOnlyCount} disc only`;
+        $("unpublishedPill").hidden = !data.has_unpublished_changes;
+        $("publishBtn").classList.toggle("btn-warn-publish", Boolean(data.has_unpublished_changes));
+
+        renderMovies();
+        renderQueue();
+      }
+
+      function parseSeasonList(raw) {
+        const out = new Set();
+        for (const part of String(raw || "").split(",")) {
+          const p = part.trim();
+          const m = p.match(/^(\d+)\s*[-–]\s*(\d+)$/);
+          if (m) {
+            const a = Number(m[1]), b = Number(m[2]);
+            for (let i = a; i <= b && i <= 50; i++) if (i > 0) out.add(i);
+          } else if (/^\d+$/.test(p) && Number(p) > 0) {
+            out.add(Number(p));
+          }
+        }
+        return Array.from(out).sort((a, b) => a - b);
+      }
+
+      function renderMovies() {
+        const q = $("searchInput").value.trim().toLowerCase();
+        const mtype = $("mediaTypeFilter").value;
+        const fmt = $("formatFilter").value;
+        const plex = $("plexFilter").value;
+
+        const filtered = state.movies.filter((m) => {
+          if (mtype && (m.media_type || "movie") !== mtype) return false;
+          if (fmt && !(m.formats || []).includes(fmt)) return false;
+          if (plex && m.availability !== plex) return false;
+          if (q) {
+            const hay = `${m.title} ${m.year} ${(m.genres || []).join(" ")} ${m.director || ""}`.toLowerCase();
+            if (!hay.includes(q)) return false;
+          }
+          return true;
+        });
+
+        const availLabels = {
+          both: "Both",
+          plex_only: "Only on Plex",
+          disc_only: "Only on Disc",
+          none: "Unassigned",
+        };
+        const grid = $("movieGrid");
+        grid.innerHTML = "";
+        for (const m of filtered) {
+          const card = document.createElement("article");
+          card.className = `movie-card${m.hidden ? " is-hidden" : ""}`;
+          const avail = m.availability || "none";
+          const plexLabel = availLabels[avail] || avail;
+          const isTv = (m.media_type || "movie") === "tv";
+          const tvBadge = isTv && m.tv_summary ? `<span class="tv-pill">TV · ${m.tv_summary.badge_label}</span>` : "";
+          const metaLine = isTv && m.tv_summary
+            ? `${m.year || "—"} · Disc: ${m.tv_summary.disc_label} · Plex: ${m.tv_summary.plex_label}`
+            : `${m.year || "—"} · ${(m.formats || []).join(", ") || "Plex only"}`;
+          card.innerHTML = `
+            <div class="poster-box">
+              <img src="/${m.poster}?v=${encodeURIComponent(m.date_added || "")}" alt="${m.title}" loading="lazy" onerror="this.style.display='none'" />
+              <span class="plex-pill ${avail}">${plexLabel}</span>
+              ${tvBadge}
+            </div>
+            <div class="card-title">${m.title}</div>
+            <div class="card-meta">${metaLine}</div>
+          `;
+          card.addEventListener("click", () => openEditModal(m));
+          grid.appendChild(card);
+        }
+      }
+
+      function renderQueue() {
+        const list = $("queueList");
+        list.innerHTML = "";
+        const items = [...state.queue].reverse();
+        if (items.length === 0) {
+          list.innerHTML = `<div class="meta-pill">Scan queue is empty.</div>`;
+          return;
+        }
+        for (const item of items) {
+          const card = document.createElement("div");
+          card.className = "queue-card";
+          card.innerHTML = `
+            <div class="queue-top">
+              <div>
+                <strong>UPC: ${item.upc}</strong> · <span class="badge">${item.format}</span>
+                · <span class="meta-pill">Status: <strong>${item.status}</strong></span>
+                ${item.raw_upc_title ? `<div class="meta-pill">UPC Title: ${item.raw_upc_title}</div>` : ""}
+                ${item.error ? `<div class="meta-pill" style="color:#fde68a;">${item.error}</div>` : ""}
+                ${item.resolved_title ? `<div class="meta-pill" style="color:#86efac;">Resolved: ${item.resolved_title}</div>` : ""}
+              </div>
+              <div class="btn-row">
+                <button class="btn btn-danger" data-del="${item.id}" type="button">Dismiss</button>
+              </div>
+            </div>
+          `;
+
+          if (item.status !== "resolved") {
+            const resolvedList = item.resolved_movies || [];
+            const defaultMulti = Boolean(item.is_box_set || resolvedList.length > 0);
+            const splitBar = document.createElement("div");
+            splitBar.className = "btn-row";
+            splitBar.style.justifyContent = "space-between";
+            splitBar.innerHTML = `
+              <label class="meta-pill" style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+                <input type="checkbox" class="multi-split-cb" ${defaultMulti ? "checked" : ""} />
+                <span>Multi-movie disc (keep open to add more)</span>
+              </label>
+              ${resolvedList.length > 0 ? `<button class="btn btn-primary done-split-btn" type="button">Done Splitting (${resolvedList.length})</button>` : ""}
+            `;
+            const multiCb = splitBar.querySelector(".multi-split-cb");
+            const doneBtn = splitBar.querySelector(".done-split-btn");
+            if (doneBtn) {
+              doneBtn.addEventListener("click", async () => {
+                await api(`/api/queue/${item.id}/done`, { method: "POST" });
+                toast(`Finished splitting ${item.upc}`);
+                await loadData();
+              });
+            }
+            card.appendChild(splitBar);
+
+            if (resolvedList.length > 0) {
+              const addedRow = document.createElement("div");
+              addedRow.className = "btn-row";
+              addedRow.innerHTML = `<span class="meta-pill">Added:</span>` + resolvedList
+                .map((rm) => `<span class="badge" style="background:rgba(34,197,94,0.22);color:#86efac;">${rm.title} ✓</span>`)
+                .join("");
+              card.appendChild(addedRow);
+            }
+
+            const resolveWithTmdb = async (cand) => {
+              const keepOpen = Boolean(multiCb.checked);
+              await api(`/api/queue/${item.id}/resolve`, {
+                method: "POST",
+                body: JSON.stringify({ tmdb_id: cand.tmdb_id, keep_open: keepOpen }),
+              });
+              toast(keepOpen ? `Added ${cand.title} — search next movie on disc` : `Resolved to ${cand.title}`);
+              await loadData();
+            };
+
+            const cands = item.candidates || [];
+            if (cands.length > 0) {
+              const cg = document.createElement("div");
+              cg.className = "cand-grid";
+              for (const c of cands) {
+                const btn = document.createElement("button");
+                btn.type = "button";
+                btn.className = "cand-btn";
+                btn.innerHTML = `
+                  ${c.poster_thumb ? `<img src="${c.poster_thumb}" alt="" />` : ""}
+                  <div><div><strong>${c.title}</strong> (${c.year || "?"})</div><div class="meta-pill">TMDB #${c.tmdb_id}</div></div>
+                `;
+                btn.addEventListener("click", () => resolveWithTmdb(c));
+                cg.appendChild(btn);
+              }
+              card.appendChild(cg);
+            }
+
+            const searchRow = document.createElement("div");
+            searchRow.className = "btn-row";
+            const itemMtype = item.media_type === "tv" ? "tv" : "movie";
+            searchRow.innerHTML = `
+              <select class="select q-mtype">
+                <option value="movie" ${itemMtype === "movie" ? "selected" : ""}>Movie</option>
+                <option value="tv" ${itemMtype === "tv" ? "selected" : ""}>TV</option>
+              </select>
+              <input class="input" style="flex:1;" type="search" placeholder="Search TMDB manually for this scan…" value="${resolvedList.length > 0 ? "" : (item.cleaned_query || "").replace(/"/g, "&quot;")}" />
+              <input class="input q-seasons" style="width:125px;" type="text" placeholder="Seasons e.g. 1-3" value="${(item.tv_hint?.seasons || []).join(",")}" ${itemMtype === "tv" ? "" : "hidden"} />
+              <button class="btn" type="button">Search TMDB</button>
+            `;
+            const sType = searchRow.querySelector(".q-mtype");
+            const sInput = searchRow.querySelector("input[type='search']");
+            const sSeasons = searchRow.querySelector(".q-seasons");
+            const sBtn = searchRow.querySelector("button");
+            sType.addEventListener("change", () => { sSeasons.hidden = sType.value !== "tv"; });
+            const sRes = document.createElement("div");
+            sRes.className = "cand-grid";
+            sBtn.addEventListener("click", async () => {
+              const res = await api(`/api/tmdb/search?q=${encodeURIComponent(sInput.value.trim())}&media_type=${sType.value}`);
+              sRes.innerHTML = "";
+              for (const c of res.results || []) {
+                const btn = document.createElement("button");
+                btn.type = "button";
+                btn.className = "cand-btn";
+                btn.innerHTML = `
+                  ${c.poster_thumb ? `<img src="${c.poster_thumb}" alt="" />` : ""}
+                  <div><div><strong>${c.title}</strong> (${c.year || "?"})</div></div>
+                `;
+                btn.addEventListener("click", async () => {
+                  const keepOpen = Boolean(multiCb.checked);
+                  const chosenType = c.media_type || sType.value;
+                  const parsedSeasons = parseSeasonList(sSeasons.value);
+                  await api(`/api/queue/${item.id}/resolve`, {
+                    method: "POST",
+                    body: JSON.stringify({
+                      tmdb_id: c.tmdb_id,
+                      media_type: chosenType,
+                      seasons: parsedSeasons.length ? parsedSeasons : null,
+                      complete_series: Boolean(item.tv_hint?.complete_series && parsedSeasons.length === 0),
+                      keep_open: keepOpen,
+                    }),
+                  });
+                  toast(keepOpen ? `Added ${c.title} — search next title on disc` : `Added ${c.title}`);
+                  await loadData();
+                });
+                sRes.appendChild(btn);
+              }
+            });
+            card.append(searchRow, sRes);
+          }
+
+          card.querySelector(`[data-del="${item.id}"]`).addEventListener("click", async () => {
+            await api(`/api/queue/${item.id}`, { method: "DELETE" });
+            await loadData();
+          });
+          list.appendChild(card);
+        }
+      }
+
+      function renderSeasonRows(seasons) {
+        const body = $("editSeasonsBody");
+        body.innerHTML = "";
+        for (const s of [...seasons].sort((a, b) => a.season - b.season)) {
+          const tr = document.createElement("tr");
+          tr.dataset.season = String(s.season);
+          const fmts = new Set(s.formats || []);
+          const mode = s.plex_match_mode || "auto";
+          tr.innerHTML = `
+            <td><strong>S${s.season}</strong></td>
+            <td><input type="checkbox" class="s-fmt" value="DVD" ${fmts.has("DVD") ? "checked" : ""} /></td>
+            <td><input type="checkbox" class="s-fmt" value="Blu-ray" ${fmts.has("Blu-ray") ? "checked" : ""} /></td>
+            <td><input type="checkbox" class="s-fmt" value="4K" ${fmts.has("4K") ? "checked" : ""} /></td>
+            <td>
+              <select class="select s-mode">
+                <option value="auto" ${mode === "auto" ? "selected" : ""}>Auto (${s.plex_auto_matched ? "On Plex" : "No"})</option>
+                <option value="yes" ${mode === "yes" ? "selected" : ""}>Yes</option>
+                <option value="no" ${mode === "no" ? "selected" : ""}>No</option>
+                <option value="partial" ${mode === "partial" ? "selected" : ""}>Partial</option>
+              </select>
+            </td>
+            <td><button class="btn btn-danger s-del" type="button" style="padding:3px 7px;">✕</button></td>
+          `;
+          tr.querySelector(".s-del").addEventListener("click", () => tr.remove());
+          body.appendChild(tr);
+        }
+      }
+
+      function readSeasonRows() {
+        return Array.from($("editSeasonsBody").querySelectorAll("tr")).map((tr) => ({
+          season: Number(tr.dataset.season),
+          formats: Array.from(tr.querySelectorAll(".s-fmt:checked")).map((cb) => cb.value),
+          plex_match_mode: tr.querySelector(".s-mode").value,
+        }));
+      }
+
+      function openEditModal(m) {
+        state.editingId = m.id;
+        state.editingMediaType = m.media_type || "movie";
+        const isTv = state.editingMediaType === "tv";
+        $("editModalTitle").textContent = `Edit${isTv ? " TV" : ""}: ${m.title}`;
+        $("editTitle").value = m.title || "";
+        $("editYear").value = m.year || "";
+        $("editPlexMode").value = m.plex_match_mode || "auto";
+        $("editGenres").value = (m.genres || []).join(", ");
+        $("editNotes").value = m.notes || "";
+        $("editNotesPublic").checked = Boolean(m.notes_public);
+        $("editHidden").checked = Boolean(m.hidden);
+        $("rematchInput").value = m.title || "";
+        $("rematchResults").innerHTML = "";
+        $("editFormatRow").querySelectorAll("label:not(:last-child)").forEach((el) => { el.hidden = isTv; });
+        $("editFormatRow").querySelector(".meta-pill").hidden = isTv;
+        $("editSeasonsWrap").hidden = !isTv;
+        if (isTv) {
+          $("editTotalSeasons").value = m.total_seasons || 0;
+          renderSeasonRows(m.seasons || []);
+        } else {
+          document.querySelectorAll(".edit-fmt").forEach((cb) => {
+            cb.checked = (m.formats || []).includes(cb.value);
+          });
+        }
+        $("editBackdrop").hidden = false;
+      }
+
+      $("setAllSeasonsBtn").addEventListener("click", () => {
+        const total = Number($("editTotalSeasons").value) || 0;
+        const fmt = $("bulkSeasonFmt").value;
+        const existing = new Map(readSeasonRows().map((s) => [s.season, s]));
+        const maxS = Math.max(total, ...Array.from(existing.keys()), 1);
+        const updated = [];
+        for (let i = 1; i <= maxS; i++) {
+          const cur = existing.get(i) || { season: i, formats: [], plex_match_mode: "auto" };
+          if (!cur.formats.includes(fmt)) cur.formats.push(fmt);
+          updated.push(cur);
+        }
+        renderSeasonRows(updated);
+      });
+
+      $("addSeasonRowBtn").addEventListener("click", () => {
+        const cur = readSeasonRows();
+        const nextNum = cur.reduce((mx, s) => Math.max(mx, s.season), 0) + 1;
+        cur.push({ season: nextNum, formats: [], plex_match_mode: "auto" });
+        renderSeasonRows(cur);
+      });
+
+      $("tabMoviesBtn").addEventListener("click", () => {
+        $("tabMoviesBtn").classList.add("active");
+        $("tabQueueBtn").classList.remove("active");
+        $("moviesSection").hidden = false;
+        $("movieFilters").hidden = false;
+        $("queueSection").hidden = true;
+      });
+      $("tabQueueBtn").addEventListener("click", () => {
+        $("tabQueueBtn").classList.add("active");
+        $("tabMoviesBtn").classList.remove("active");
+        $("moviesSection").hidden = true;
+        $("movieFilters").hidden = true;
+        $("queueSection").hidden = false;
+      });
+
+      $("searchInput").addEventListener("input", renderMovies);
+      $("mediaTypeFilter").addEventListener("change", renderMovies);
+      $("formatFilter").addEventListener("change", renderMovies);
+      $("plexFilter").addEventListener("change", renderMovies);
+
+      $("processQueueBtn").addEventListener("click", async () => {
+        $("processQueueBtn").disabled = true;
+        try {
+          const res = await api("/api/queue/process", { method: "POST" });
+          const s = res.summary;
+          if (s.rate_limited) {
+            toast(`Rate limit hit after ${s.processed} items (${s.auto_resolved} resolved, ${s.pending_remaining} still pending). Retry later or switch to Barcode Spider in Settings.`, 5500);
+          } else {
+            toast(`Processed ${s.processed}: ${s.auto_resolved} resolved, ${s.needs_review} need review (${s.cache_hits || 0} cached).`);
+          }
+          await loadData();
+        } catch (e) { toast(e.message); }
+        finally { $("processQueueBtn").disabled = false; }
+      });
+
+      $("requeueErrorsBtn").addEventListener("click", async () => {
+        const res = await api("/api/queue/requeue-errors", { method: "POST" });
+        toast(`Re-queued ${res.requeued} failed/429 items back to pending.`);
+        await loadData();
+      });
+
+      $("syncPlexBtn").addEventListener("click", async () => {
+        $("syncPlexBtn").disabled = true;
+        try {
+          const res = await api("/api/plex/sync", { method: "POST" });
+          const s = res.summary;
+          toast(`Plex sync: ${s.imported_plex_only} Plex-only imported. States: ${s.both_count} both, ${s.plex_only_count} Plex only, ${s.disc_only_count} disc only.`);
+          await loadData();
+        } catch (e) { toast(e.message); }
+        finally { $("syncPlexBtn").disabled = false; }
+      });
+
+      $("clearResolvedBtn").addEventListener("click", async () => {
+        await api("/api/queue/clear-resolved", { method: "POST" });
+        await loadData();
+      });
+
+      $("addMovieBtn").addEventListener("click", () => { $("addBackdrop").hidden = false; $("addSearchInput").focus(); });
+      $("closeAddBtn").addEventListener("click", () => { $("addBackdrop").hidden = true; });
+      $("addMediaType").addEventListener("change", () => {
+        $("addTvRow").hidden = $("addMediaType").value !== "tv";
+      });
+      $("addSearchBtn").addEventListener("click", async () => {
+        const q = $("addSearchInput").value.trim();
+        const yr = $("addYearInput").value.trim();
+        const mtype = $("addMediaType").value;
+        if (!q) return;
+        const res = await api(`/api/tmdb/search?q=${encodeURIComponent(q)}&media_type=${mtype}${yr ? `&year=${yr}` : ""}`);
+        const box = $("addResults");
+        box.innerHTML = "";
+        for (const c of res.results || []) {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "cand-btn";
+          btn.innerHTML = `${c.poster_thumb ? `<img src="${c.poster_thumb}" alt="" />` : ""}<div><strong>${c.title}</strong> (${c.year || "?"})</div>`;
+          btn.addEventListener("click", async () => {
+            const formats = Array.from(document.querySelectorAll(".add-fmt:checked")).map((x) => x.value);
+            const seasons = parseSeasonList($("addSeasonsInput").value);
+            await api("/api/movies", {
+              method: "POST",
+              body: JSON.stringify({
+                tmdb_id: c.tmdb_id,
+                media_type: mtype,
+                complete_series: mtype === "tv" && $("addCompleteSeries").checked && seasons.length === 0,
+                seasons: mtype === "tv" && seasons.length ? seasons : null,
+                formats,
+              }),
+            });
+            $("addBackdrop").hidden = true;
+            toast(`Added ${c.title}`);
+            await loadData();
+          });
+          box.appendChild(btn);
+        }
+      });
+
+      $("closeEditBtn").addEventListener("click", () => { $("editBackdrop").hidden = true; });
+      $("saveEditBtn").addEventListener("click", async () => {
+        const isTv = state.editingMediaType === "tv";
+        const formats = Array.from(document.querySelectorAll(".edit-fmt:checked")).map((x) => x.value);
+        const genres = $("editGenres").value.split(",").map((s) => s.trim()).filter(Boolean);
+        const payload = {
+          title: $("editTitle").value,
+          year: Number($("editYear").value) || 0,
+          plex_match_mode: $("editPlexMode").value,
+          genres,
+          notes: $("editNotes").value,
+          notes_public: $("editNotesPublic").checked,
+          hidden: $("editHidden").checked,
+        };
+        if (isTv) {
+          payload.total_seasons = Number($("editTotalSeasons").value) || 0;
+          payload.seasons = readSeasonRows();
+        } else {
+          payload.formats = formats;
+        }
+        await api(`/api/movies/${state.editingId}`, {
+          method: "PUT",
+          body: JSON.stringify(payload),
+        });
+        $("editBackdrop").hidden = true;
+        toast("Saved.");
+        await loadData();
+      });
+
+      $("deleteMovieBtn").addEventListener("click", async () => {
+        if (!confirm("Delete this movie from your shelf?")) return;
+        await api(`/api/movies/${state.editingId}`, { method: "DELETE" });
+        $("editBackdrop").hidden = true;
+        toast("Deleted movie.");
+        await loadData();
+      });
+
+      $("rematchSearchBtn").addEventListener("click", async () => {
+        const q = $("rematchInput").value.trim();
+        if (!q) return;
+        const mtype = state.editingMediaType === "tv" ? "tv" : "movie";
+        const res = await api(`/api/tmdb/search?q=${encodeURIComponent(q)}&media_type=${mtype}`);
+        const box = $("rematchResults");
+        box.innerHTML = "";
+        for (const c of res.results || []) {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "cand-btn";
+          btn.innerHTML = `${c.poster_thumb ? `<img src="${c.poster_thumb}" alt="" />` : ""}<div><strong>${c.title}</strong> (${c.year || "?"})</div>`;
+          btn.addEventListener("click", async () => {
+            await api(`/api/movies/${state.editingId}/rematch`, {
+              method: "POST",
+              body: JSON.stringify({ tmdb_id: c.tmdb_id, media_type: mtype, force_poster: true }),
+            });
+            $("editBackdrop").hidden = true;
+            toast(`Rematched to ${c.title}`);
+            await loadData();
+          });
+          box.appendChild(btn);
+        }
+      });
+
+      $("uploadPosterUrlBtn").addEventListener("click", async () => {
+        const url = $("editPosterUrl").value.trim();
+        if (!url) return;
+        await api(`/api/movies/${state.editingId}/poster`, {
+          method: "POST",
+          body: JSON.stringify({ image_url: url }),
+        });
+        toast("Poster updated.");
+        await loadData();
+      });
+
+      $("editPosterFile").addEventListener("change", (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = async () => {
+          await api(`/api/movies/${state.editingId}/poster`, {
+            method: "POST",
+            body: JSON.stringify({ image_data_url: reader.result }),
+          });
+          toast("Poster uploaded.");
+          await loadData();
+        };
+        reader.readAsDataURL(file);
+      });
+
+      $("cfgUpcProvider").addEventListener("change", () => {
+        const p = $("cfgUpcProvider").value;
+        if (p === "upcitemdb") $("cfgUpcUrl").value = "https://api.upcitemdb.com/prod/trial/lookup";
+        else if (p === "barcodespider") $("cfgUpcUrl").value = "https://api.barcodespider.com/v1/lookup";
+      });
+      $("settingsBtn").addEventListener("click", () => {
+        const c = state.config;
+        $("cfgUpcProvider").value = c.upc_api_provider || "upcitemdb";
+        $("cfgUpcUrl").value = c.upc_api_url || "";
+        $("cfgPlexUrl").value = c.plex_url || "";
+        $("cfgPlexSsl").checked = c.plex_verify_ssl !== false;
+        $("cfgBucket").value = c.gcs_bucket || "";
+        $("cfgPrefix").value = c.gcs_prefix || "";
+        $("cfgSiteUrl").value = c.site_url || "";
+        $("cfgSiteTitle").value = c.site_title || "Movie Shelf";
+        $("settingsBackdrop").hidden = false;
+      });
+      $("closeSettingsBtn").addEventListener("click", () => { $("settingsBackdrop").hidden = true; });
+      $("saveSettingsBtn").addEventListener("click", async () => {
+        await api("/api/config", {
+          method: "PUT",
+          body: JSON.stringify({
+            tmdb_api_key: $("cfgTmdbKey").value || null,
+            upc_api_provider: $("cfgUpcProvider").value,
+            upc_api_url: $("cfgUpcUrl").value,
+            upc_api_key: $("cfgUpcKey").value || null,
+            plex_url: $("cfgPlexUrl").value,
+            plex_token: $("cfgPlexToken").value || null,
+            plex_verify_ssl: $("cfgPlexSsl").checked,
+            gcs_bucket: $("cfgBucket").value,
+            gcs_prefix: $("cfgPrefix").value,
+            site_url: $("cfgSiteUrl").value,
+            site_title: $("cfgSiteTitle").value,
+          }),
+        });
+        $("settingsBackdrop").hidden = true;
+        toast("Settings saved.");
+        await loadData();
+      });
+
+      $("phoneScanBtn").addEventListener("click", async () => {
+        const info = await api("/api/scan-info");
+        const link = $("phoneScanLink");
+        link.href = info.scan_url;
+        link.textContent = info.scan_url;
+        const qrBox = $("phoneQrBox");
+        qrBox.innerHTML = "";
+        if (window.QRCode) {
+          new QRCode(qrBox, { text: info.scan_url, width: 196, height: 196, colorDark: "#000000", colorLight: "#ffffff" });
+        }
+        $("phoneScanNote").textContent = info.tailscale
+          ? "Served over Tailscale HTTPS — camera access works automatically."
+          : info.https_enabled
+            ? "Using auto-generated local LAN HTTPS. On your phone's first visit, tap Advanced → Proceed once to trust the local certificate and unlock the camera."
+            : "HTTPS is not active on this connection; mobile browsers require HTTPS for camera scanning.";
+        $("phoneScanBackdrop").hidden = false;
+      });
+      $("closePhoneScanBtn").addEventListener("click", () => { $("phoneScanBackdrop").hidden = true; });
+      $("copyScanUrlBtn").addEventListener("click", async () => {
+        await navigator.clipboard.writeText($("phoneScanLink").textContent);
+        toast("Scanner URL copied!");
+      });
+
+      $("previewBtn").addEventListener("click", async () => {
+        await api("/api/build-preview", { method: "POST" });
+        window.open("/preview/", "_blank");
+      });
+      $("dryRunBtn").addEventListener("click", async () => {
+        try {
+          const res = await api("/api/publish", { method: "POST", body: JSON.stringify({ dry_run: true }) });
+          toast(`Dry run OK (${res.result.public_movies} public movies).`);
+        } catch (e) { toast(e.message); }
+      });
+      $("publishBtn").addEventListener("click", async () => {
+        if (!confirm("Build sanitized movies.json and sync to GCS?")) return;
+        try {
+          const res = await api("/api/publish", { method: "POST", body: JSON.stringify({ dry_run: false }) });
+          toast(`Published ${res.result.public_movies} movies to GCS!`);
+          await loadData();
+        } catch (e) { toast(e.message); }
+      });
+
+      loadData();
+    })();
+  </script>
+</body>
+</html>
